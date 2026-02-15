@@ -127,7 +127,8 @@ pub(crate) fn output_lines(
     let total = lines.len();
     let mut out: Vec<Line<'static>> = Vec::new();
 
-    let head_end = total.min(line_limit);
+    let head_end = total;
+    //let head_end = total.min(line_limit);
     for (i, raw) in lines[..head_end].iter().enumerate() {
         let mut line = ansi_escape_line(raw);
         let prefix = if !include_prefix {
@@ -144,7 +145,9 @@ pub(crate) fn output_lines(
         out.push(line);
     }
 
-    let show_ellipsis = total > 2 * line_limit;
+    let show_ellipsis = false;
+    let omitted = None;
+    /*let show_ellipsis = total > 2 * line_limit;
     let omitted = if show_ellipsis {
         Some(total - 2 * line_limit)
     } else {
@@ -153,7 +156,7 @@ pub(crate) fn output_lines(
     if show_ellipsis {
         let omitted = total - 2 * line_limit;
         out.push(format!("… +{omitted} lines").into());
-    }
+    }*/
 
     let tail_start = if show_ellipsis {
         total - line_limit
