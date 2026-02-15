@@ -110,6 +110,10 @@ pub struct Cli {
     #[arg(long = "no-alt-screen", default_value_t = false)]
     pub no_alt_screen: bool,
 
+    /// Exit automatically after the first completed turn output.
+    #[arg(long = "oneshot", default_value_t = false)]
+    pub oneshot: bool,
+
     #[clap(skip)]
     pub config_overrides: CliConfigOverrides,
 }

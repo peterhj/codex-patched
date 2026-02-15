@@ -417,6 +417,8 @@ pub(crate) struct ChatWidgetInit {
     pub(crate) is_first_run: bool,
     pub(crate) feedback_audience: FeedbackAudience,
     pub(crate) model: Option<String>,
+    /// Exit immediately after a turn's output has fully rendered.
+    pub(crate) oneshot: bool,
     // Shared latch so we only warn once about invalid status-line item IDs.
     pub(crate) status_line_invalid_items_warned: Arc<AtomicBool>,
     pub(crate) otel_manager: OtelManager,
@@ -585,6 +587,8 @@ pub(crate) struct ChatWidget {
     // This gates rendering of the "Worked for …" separator so purely conversational turns don't
     // show an empty divider. It is reset when the separator is emitted.
     had_work_activity: bool,
+    // Exit immediately after each completed turn output.
+    oneshot: bool,
     // Whether the current turn emitted a plan update.
     saw_plan_update_this_turn: bool,
     // Whether the current turn emitted a proposed plan item.
@@ -1371,6 +1375,9 @@ impl ChatWidget {
         });
 
         self.maybe_show_pending_rate_limit_prompt();
+        if self.oneshot {
+            self.request_quit_without_confirmation();
+        }
     }
 
     fn maybe_prompt_plan_implementation(&mut self) {
@@ -2568,6 +2575,7 @@ impl ChatWidget {
             is_first_run,
             feedback_audience,
             model,
+            oneshot,
             status_line_invalid_items_warned,
             otel_manager,
         } = common;
@@ -2668,6 +2676,7 @@ impl ChatWidget {
             pre_review_token_info: None,
             needs_final_message_separator: false,
             had_work_activity: false,
+            oneshot,
             saw_plan_update_this_turn: false,
             saw_plan_item_this_turn: false,
             plan_delta_buffer: String::new(),
@@ -2736,6 +2745,7 @@ impl ChatWidget {
             is_first_run,
             feedback_audience,
             model,
+            oneshot,
             status_line_invalid_items_warned,
             otel_manager,
         } = common;
@@ -2839,6 +2849,7 @@ impl ChatWidget {
             pre_review_token_info: None,
             needs_final_message_separator: false,
             had_work_activity: false,
+            oneshot,
             last_separator_elapsed_secs: None,
             turn_runtime_metrics: RuntimeMetricsSummary::default(),
             last_rendered_width: std::cell::Cell::new(None),
@@ -2892,6 +2903,7 @@ impl ChatWidget {
             is_first_run: _,
             feedback_audience,
             model,
+            oneshot,
             status_line_invalid_items_warned,
             otel_manager,
         } = common;
@@ -2991,6 +3003,7 @@ impl ChatWidget {
             pre_review_token_info: None,
             needs_final_message_separator: false,
             had_work_activity: false,
+            oneshot,
             saw_plan_update_this_turn: false,
             saw_plan_item_this_turn: false,
             plan_delta_buffer: String::new(),
