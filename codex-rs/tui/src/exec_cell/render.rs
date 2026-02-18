@@ -376,10 +376,6 @@ impl ExecCell {
 
         let mut lines: Vec<Line<'static>> = vec![header_line];
 
-        let continuation_lines = Self::limit_lines_from_start(
-            &continuation_lines,
-            layout.command_continuation_max_lines,
-        );
         if !continuation_lines.is_empty() {
             lines.extend(prefix_lines(
                 continuation_lines,
@@ -430,23 +426,6 @@ impl ExecCell {
 
         lines
     }
-
-    fn limit_lines_from_start(lines: &[Line<'static>], keep: usize) -> Vec<Line<'static>> {
-        if lines.len() <= keep {
-            return lines.to_vec();
-        }
-        if keep == 0 {
-            return vec![Self::ellipsis_line(lines.len())];
-        }
-
-        let mut out: Vec<Line<'static>> = lines[..keep].to_vec();
-        out.push(Self::ellipsis_line(lines.len() - keep));
-        out
-    }
-
-    fn ellipsis_line(omitted: usize) -> Line<'static> {
-        Line::from(vec![format!("… +{omitted} lines").dim()])
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -473,19 +452,13 @@ impl PrefixedBlock {
 #[derive(Clone, Copy)]
 struct ExecDisplayLayout {
     command_continuation: PrefixedBlock,
-    command_continuation_max_lines: usize,
     output_block: PrefixedBlock,
 }
 
 impl ExecDisplayLayout {
-    const fn new(
-        command_continuation: PrefixedBlock,
-        command_continuation_max_lines: usize,
-        output_block: PrefixedBlock,
-    ) -> Self {
+    const fn new(command_continuation: PrefixedBlock, output_block: PrefixedBlock) -> Self {
         Self {
             command_continuation,
-            command_continuation_max_lines,
             output_block,
         }
     }
@@ -493,7 +466,6 @@ impl ExecDisplayLayout {
 
 const EXEC_DISPLAY_LAYOUT: ExecDisplayLayout = ExecDisplayLayout::new(
     PrefixedBlock::new("  │ ", "  │ "),
-    2,
     PrefixedBlock::new("  └ ", "    "),
 );
 
