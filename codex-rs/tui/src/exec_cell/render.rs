@@ -25,11 +25,9 @@ use textwrap::WordSplitter;
 use unicode_width::UnicodeWidthStr;
 
 pub(crate) const TOOL_CALL_MAX_LINES: usize = 5;
-const USER_SHELL_TOOL_CALL_MAX_LINES: usize = 50;
 const MAX_INTERACTION_PREVIEW_CHARS: usize = 80;
 
 pub(crate) struct OutputLinesParams {
-    pub(crate) line_limit: usize,
     pub(crate) only_err: bool,
     pub(crate) include_angle_pipe: bool,
     pub(crate) include_prefix: bool,
@@ -91,7 +89,6 @@ fn summarize_interaction_input(input: &str) -> String {
 #[derive(Clone)]
 pub(crate) struct OutputLines {
     pub(crate) lines: Vec<Line<'static>>,
-    pub(crate) omitted: Option<usize>,
 }
 
 pub(crate) fn output_lines(
@@ -99,7 +96,6 @@ pub(crate) fn output_lines(
     params: OutputLinesParams,
 ) -> OutputLines {
     let OutputLinesParams {
-        line_limit,
         only_err,
         include_angle_pipe,
         include_prefix,
@@ -108,28 +104,18 @@ pub(crate) fn output_lines(
         aggregated_output, ..
     } = match output {
         Some(output) if only_err && output.exit_code == 0 => {
-            return OutputLines {
-                lines: Vec::new(),
-                omitted: None,
-            };
+            return OutputLines { lines: Vec::new() };
         }
         Some(output) => output,
         None => {
-            return OutputLines {
-                lines: Vec::new(),
-                omitted: None,
-            };
+            return OutputLines { lines: Vec::new() };
         }
     };
 
-    let src = aggregated_output;
-    let lines: Vec<&str> = src.lines().collect();
-    let total = lines.len();
+    let lines: Vec<&str> = aggregated_output.lines().collect();
     let mut out: Vec<Line<'static>> = Vec::new();
 
-    let head_end = total;
-    //let head_end = total.min(line_limit);
-    for (i, raw) in lines[..head_end].iter().enumerate() {
+    for (i, raw) in lines.iter().enumerate() {
         let mut line = ansi_escape_line(raw);
         let prefix = if !include_prefix {
             ""
@@ -145,39 +131,7 @@ pub(crate) fn output_lines(
         out.push(line);
     }
 
-    let show_ellipsis = false;
-    let omitted = None;
-    /*let show_ellipsis = total > 2 * line_limit;
-    let omitted = if show_ellipsis {
-        Some(total - 2 * line_limit)
-    } else {
-        None
-    };
-    if show_ellipsis {
-        let omitted = total - 2 * line_limit;
-        out.push(format!("… +{omitted} lines").into());
-    }*/
-
-    let tail_start = if show_ellipsis {
-        total - line_limit
-    } else {
-        head_end
-    };
-    for raw in lines[tail_start..].iter() {
-        let mut line = ansi_escape_line(raw);
-        if include_prefix {
-            line.spans.insert(0, "    ".into());
-        }
-        line.spans.iter_mut().for_each(|span| {
-            span.style = span.style.add_modifier(Modifier::DIM);
-        });
-        out.push(line);
-    }
-
-    OutputLines {
-        lines: out,
-        omitted,
-    }
+    OutputLines { lines: out }
 }
 
 pub(crate) fn spinner(start_time: Option<Instant>, animations_enabled: bool) -> Span<'static> {
@@ -435,26 +389,14 @@ impl ExecCell {
         }
 
         if let Some(output) = call.output.as_ref() {
-            let line_limit = if call.is_user_shell_command() {
-                USER_SHELL_TOOL_CALL_MAX_LINES
-            } else {
-                TOOL_CALL_MAX_LINES
-            };
             let raw_output = output_lines(
                 Some(output),
                 OutputLinesParams {
-                    line_limit,
                     only_err: false,
                     include_angle_pipe: false,
                     include_prefix: false,
                 },
             );
-            let display_limit = if call.is_user_shell_command() {
-                USER_SHELL_TOOL_CALL_MAX_LINES
-            } else {
-                layout.output_max_lines
-            };
-
             if raw_output.lines.is_empty() {
                 if !call.is_unified_exec_interaction() {
                     lines.extend(prefix_lines(
@@ -464,9 +406,7 @@ impl ExecCell {
                     ));
                 }
             } else {
-                // Wrap first so that truncation is applied to on-screen lines
-                // rather than logical lines. This ensures that a small number
-                // of very long lines cannot flood the viewport.
+                // Wrap to the render width while preserving the full output.
                 let mut wrapped_output: Vec<Line<'static>> = Vec::new();
                 let output_wrap_width = layout.output_block.wrap_width(width);
                 let output_opts =
@@ -478,12 +418,9 @@ impl ExecCell {
                     );
                 }
 
-                let trimmed_output =
-                    Self::truncate_lines_middle(&wrapped_output, display_limit, raw_output.omitted);
-
-                if !trimmed_output.is_empty() {
+                if !wrapped_output.is_empty() {
                     lines.extend(prefix_lines(
-                        trimmed_output,
+                        wrapped_output,
                         Span::from(layout.output_block.initial_prefix).dim(),
                         Span::from(layout.output_block.subsequent_prefix),
                     ));
@@ -504,53 +441,6 @@ impl ExecCell {
 
         let mut out: Vec<Line<'static>> = lines[..keep].to_vec();
         out.push(Self::ellipsis_line(lines.len() - keep));
-        out
-    }
-
-    fn truncate_lines_middle(
-        lines: &[Line<'static>],
-        max: usize,
-        omitted_hint: Option<usize>,
-    ) -> Vec<Line<'static>> {
-        if max == 0 {
-            return Vec::new();
-        }
-        if lines.len() <= max {
-            return lines.to_vec();
-        }
-        if max == 1 {
-            // Carry forward any previously omitted count and add any
-            // additionally hidden content lines from this truncation.
-            let base = omitted_hint.unwrap_or(0);
-            // When an existing ellipsis is present, `lines` already includes
-            // that single representation line; exclude it from the count of
-            // additionally omitted content lines.
-            let extra = lines
-                .len()
-                .saturating_sub(usize::from(omitted_hint.is_some()));
-            let omitted = base + extra;
-            return vec![Self::ellipsis_line(omitted)];
-        }
-
-        let head = (max - 1) / 2;
-        let tail = max - head - 1;
-        let mut out: Vec<Line<'static>> = Vec::new();
-
-        if head > 0 {
-            out.extend(lines[..head].iter().cloned());
-        }
-
-        let base = omitted_hint.unwrap_or(0);
-        let additional = lines
-            .len()
-            .saturating_sub(head + tail)
-            .saturating_sub(usize::from(omitted_hint.is_some()));
-        out.push(Self::ellipsis_line(base + additional));
-
-        if tail > 0 {
-            out.extend(lines[lines.len() - tail..].iter().cloned());
-        }
-
         out
     }
 
@@ -585,7 +475,6 @@ struct ExecDisplayLayout {
     command_continuation: PrefixedBlock,
     command_continuation_max_lines: usize,
     output_block: PrefixedBlock,
-    output_max_lines: usize,
 }
 
 impl ExecDisplayLayout {
@@ -593,13 +482,11 @@ impl ExecDisplayLayout {
         command_continuation: PrefixedBlock,
         command_continuation_max_lines: usize,
         output_block: PrefixedBlock,
-        output_max_lines: usize,
     ) -> Self {
         Self {
             command_continuation,
             command_continuation_max_lines,
             output_block,
-            output_max_lines,
         }
     }
 }
@@ -608,16 +495,16 @@ const EXEC_DISPLAY_LAYOUT: ExecDisplayLayout = ExecDisplayLayout::new(
     PrefixedBlock::new("  │ ", "  │ "),
     2,
     PrefixedBlock::new("  └ ", "    "),
-    5,
 );
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use codex_core::protocol::ExecCommandSource;
+    use pretty_assertions::assert_eq;
 
     #[test]
-    fn user_shell_output_is_limited_by_screen_lines() {
+    fn user_shell_output_preserves_all_wrapped_lines() {
         // Construct a user shell exec cell whose aggregated output consists of a
         // small number of very long logical lines. These will wrap into many
         // on-screen lines at narrow widths.
@@ -642,9 +529,6 @@ mod tests {
         let raw_output = output_lines(
             Some(&output),
             OutputLinesParams {
-                // Large enough to include all logical lines without
-                // triggering the ellipsis in `output_lines`.
-                line_limit: 100,
                 only_err: false,
                 include_angle_pipe: false,
                 include_prefix: false,
@@ -664,14 +548,6 @@ mod tests {
             .iter()
             .filter(|line| line.spans.iter().any(|span| span.content.contains(marker)))
             .count();
-
-        // Sanity check: this scenario should produce more screen lines than
-        // the user shell per-call limit when no truncation is applied. If
-        // this ever fails, the test no longer exercises the regression.
-        assert!(
-            full_screen_lines > USER_SHELL_TOOL_CALL_MAX_LINES,
-            "expected unbounded wrapping to produce more than {USER_SHELL_TOOL_CALL_MAX_LINES} screen lines, got {full_screen_lines}",
-        );
 
         let call = ExecCall {
             call_id: "call-id".to_string(),
@@ -696,13 +572,6 @@ mod tests {
             .filter(|line| line.spans.iter().any(|span| span.content.contains(marker)))
             .count();
 
-        // Regression guard: previously this scenario could render hundreds of
-        // wrapped lines because truncation happened before wrapping. Now the
-        // truncation is applied after wrapping, so the number of visible
-        // screen lines is bounded by USER_SHELL_TOOL_CALL_MAX_LINES.
-        assert!(
-            output_screen_lines <= USER_SHELL_TOOL_CALL_MAX_LINES,
-            "expected at most {USER_SHELL_TOOL_CALL_MAX_LINES} screen lines of user shell output, got {output_screen_lines}",
-        );
+        assert_eq!(output_screen_lines, full_screen_lines);
     }
 }
