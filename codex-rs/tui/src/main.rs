@@ -9,6 +9,10 @@ struct TopCli {
     #[clap(flatten)]
     config_overrides: CliConfigOverrides,
 
+    /// Resume a previous interactive session by id or thread name.
+    #[arg(long = "resume", value_name = "SESSION_ID")]
+    resume_session_id: Option<String>,
+
     #[clap(flatten)]
     inner: Cli,
 }
@@ -17,6 +21,9 @@ fn main() -> anyhow::Result<()> {
     arg0_dispatch_or_else(|codex_linux_sandbox_exe| async move {
         let top_cli = TopCli::parse();
         let mut inner = top_cli.inner;
+        if let Some(resume_session_id) = top_cli.resume_session_id {
+            inner.resume_session_id = Some(resume_session_id);
+        }
         inner
             .config_overrides
             .raw_overrides
@@ -35,4 +42,23 @@ fn main() -> anyhow::Result<()> {
         );
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    #[test]
+    fn parse_resume_flag() {
+        let cli = TopCli::parse_from(["codex-tui", "--resume", "session-123"]);
+        assert_eq!(cli.resume_session_id.as_deref(), Some("session-123"));
+    }
+
+    #[test]
+    fn parse_resume_flag_with_prompt() {
+        let cli = TopCli::parse_from(["codex-tui", "--resume", "session-123", "continue"]);
+        assert_eq!(cli.resume_session_id.as_deref(), Some("session-123"));
+        assert_eq!(cli.inner.prompt.as_deref(), Some("continue"));
+    }
 }
