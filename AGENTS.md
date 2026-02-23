@@ -171,3 +171,9 @@ These guidelines apply to app-server protocol work in `codex-rs`, especially:
 - Validate with `cargo test -p codex-app-server-protocol`.
 - Avoid boilerplate tests that only assert experimental field markers for individual
   request fields in `common.rs`; rely on schema generation/tests and behavioral coverage instead.
+
+### Patched Development Override
+
+The following rule(s) override the earlier ones for working in our patched dev branch.
+
+- Do not run just fmt, cargo check, or tests.
