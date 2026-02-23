@@ -1123,6 +1123,7 @@ mod tests {
         };
         AppExitInfo {
             token_usage,
+            token_usage_limits: Vec::new(),
             thread_id: conversation_id
                 .map(ThreadId::from_string)
                 .map(Result::unwrap),
@@ -1136,6 +1137,7 @@ mod tests {
     fn format_exit_messages_skips_zero_usage() {
         let exit_info = AppExitInfo {
             token_usage: TokenUsage::default(),
+            token_usage_limits: Vec::new(),
             thread_id: None,
             thread_name: None,
             update_action: None,

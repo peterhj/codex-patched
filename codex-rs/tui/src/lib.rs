@@ -7,6 +7,8 @@ use additional_dirs::add_dir_warning_message;
 use app::App;
 pub use app::AppExitInfo;
 pub use app::ExitReason;
+pub use app::TokenUsageLimit;
+pub use app::TokenUsageLimitWindow;
 use codex_cloud_requirements::cloud_requirements_loader;
 use codex_core::AuthManager;
 use codex_core::CodexAuth;
@@ -468,6 +470,7 @@ async fn run_ratatui_app(
                     crate::tui::restore()?;
                     return Ok(AppExitInfo {
                         token_usage: codex_core::protocol::TokenUsage::default(),
+                        token_usage_limits: Vec::new(),
                         thread_id: None,
                         thread_name: None,
                         update_action: Some(action),
@@ -511,6 +514,7 @@ async fn run_ratatui_app(
             let _ = tui.terminal.clear();
             return Ok(AppExitInfo {
                 token_usage: codex_core::protocol::TokenUsage::default(),
+                token_usage_limits: Vec::new(),
                 thread_id: None,
                 thread_name: None,
                 update_action: None,
@@ -551,6 +555,7 @@ async fn run_ratatui_app(
         let _ = tui.terminal.clear();
         Ok(AppExitInfo {
             token_usage: codex_core::protocol::TokenUsage::default(),
+            token_usage_limits: Vec::new(),
             thread_id: None,
             thread_name: None,
             update_action: None,
@@ -600,6 +605,7 @@ async fn run_ratatui_app(
                     session_log::log_session_end();
                     return Ok(AppExitInfo {
                         token_usage: codex_core::protocol::TokenUsage::default(),
+                        token_usage_limits: Vec::new(),
                         thread_id: None,
                         thread_name: None,
                         update_action: None,
@@ -651,6 +657,7 @@ async fn run_ratatui_app(
                 session_log::log_session_end();
                 return Ok(AppExitInfo {
                     token_usage: codex_core::protocol::TokenUsage::default(),
+                    token_usage_limits: Vec::new(),
                     thread_id: None,
                     thread_name: None,
                     update_action: None,

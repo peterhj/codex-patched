@@ -39,6 +39,7 @@ use std::time::Instant;
 
 use crate::bottom_pane::StatusLineItem;
 use crate::bottom_pane::StatusLineSetupView;
+use crate::status::RateLimitSnapshotDisplay;
 use crate::status::RateLimitWindowDisplay;
 use crate::status::format_directory_display;
 use crate::status::format_tokens_compact;
@@ -208,7 +209,6 @@ use crate::render::renderable::Renderable;
 use crate::render::renderable::RenderableExt;
 use crate::render::renderable::RenderableItem;
 use crate::slash_command::SlashCommand;
-use crate::status::RateLimitSnapshotDisplay;
 use crate::text_formatting::truncate_text;
 use crate::tui::FrameRequester;
 mod interrupts;
@@ -7068,6 +7068,13 @@ impl ChatWidget {
             .as_ref()
             .map(|ti| ti.total_token_usage.clone())
             .unwrap_or_default()
+    }
+
+    pub(crate) fn rate_limit_snapshots(&self) -> Vec<(String, RateLimitSnapshotDisplay)> {
+        self.rate_limit_snapshots_by_limit_id
+            .iter()
+            .map(|(limit_id, snapshot)| (limit_id.clone(), snapshot.clone()))
+            .collect()
     }
 
     pub(crate) fn thread_id(&self) -> Option<ThreadId> {

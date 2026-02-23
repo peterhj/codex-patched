@@ -27,9 +27,11 @@ use crate::pager_overlay::Overlay;
 use crate::render::highlight::highlight_bash_to_lines;
 use crate::render::renderable::Renderable;
 use crate::resume_picker::SessionSelection;
+use crate::status::RateLimitWindowDisplay;
 use crate::tui;
 use crate::tui::TuiEvent;
 use crate::update_action::UpdateAction;
+use chrono::Utc;
 use codex_ansi_escape::ansi_escape_line;
 use codex_app_server_protocol::ConfigLayerSource;
 use codex_core::AuthManager;
@@ -90,6 +92,7 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
+use serde::Serialize;
 use tokio::select;
 use tokio::sync::Mutex;
 use tokio::sync::broadcast;
@@ -110,16 +113,36 @@ const COMMIT_ANIMATION_TICK: Duration = tui::TARGET_FRAME_INTERVAL;
 #[derive(Debug, Clone)]
 pub struct AppExitInfo {
     pub token_usage: TokenUsage,
+    pub token_usage_limits: Vec<TokenUsageLimit>,
     pub thread_id: Option<ThreadId>,
     pub thread_name: Option<String>,
     pub update_action: Option<UpdateAction>,
     pub exit_reason: ExitReason,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TokenUsageLimit {
+    pub limit_id: String,
+    pub limit_name: String,
+    pub primary: Option<TokenUsageLimitWindow>,
+    pub secondary: Option<TokenUsageLimitWindow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TokenUsageLimitWindow {
+    pub used_percent: f64,
+    pub remaining_percent: f64,
+    pub used_tokens: Option<i64>,
+    pub total_tokens: Option<i64>,
+    pub remaining_tokens: Option<i64>,
+    pub resets_at: Option<i64>,
+}
+
 impl AppExitInfo {
     pub fn fatal(message: impl Into<String>) -> Self {
         Self {
             token_usage: TokenUsage::default(),
+            token_usage_limits: Vec::new(),
             thread_id: None,
             thread_name: None,
             update_action: None,
@@ -502,6 +525,7 @@ async fn handle_model_migration_prompt_if_needed(
             ModelMigrationOutcome::Exit => {
                 return Some(AppExitInfo {
                     token_usage: TokenUsage::default(),
+                    token_usage_limits: Vec::new(),
                     thread_id: None,
                     thread_name: None,
                     update_action: None,
@@ -1244,6 +1268,7 @@ impl App {
             if let AppRunControl::Exit(exit_reason) = control {
                 return Ok(AppExitInfo {
                     token_usage: app.token_usage(),
+                    token_usage_limits: app.token_usage_limits(),
                     thread_id: app.chat_widget.thread_id(),
                     thread_name: app.chat_widget.thread_name(),
                     update_action: app.pending_update_action,
@@ -1306,6 +1331,7 @@ impl App {
         tui.terminal.clear()?;
         Ok(AppExitInfo {
             token_usage: app.token_usage(),
+            token_usage_limits: app.token_usage_limits(),
             thread_id: app.chat_widget.thread_id(),
             thread_name: app.chat_widget.thread_name(),
             update_action: app.pending_update_action,
@@ -2673,6 +2699,40 @@ impl App {
 
     pub(crate) fn token_usage(&self) -> codex_core::protocol::TokenUsage {
         self.chat_widget.token_usage()
+    }
+
+    pub(crate) fn token_usage_limits(&self) -> Vec<TokenUsageLimit> {
+        let now = Utc::now().timestamp();
+        self.chat_widget
+            .rate_limit_snapshots()
+            .into_iter()
+            .map(|(limit_id, snapshot)| TokenUsageLimit {
+                limit_id,
+                limit_name: snapshot.limit_name,
+                primary: snapshot
+                    .primary
+                    .map(|window| Self::token_usage_limit_window(window, now)),
+                secondary: snapshot
+                    .secondary
+                    .map(|window| Self::token_usage_limit_window(window, now)),
+            })
+            .collect()
+    }
+
+    fn token_usage_limit_window(
+        window: RateLimitWindowDisplay,
+        now: i64,
+    ) -> TokenUsageLimitWindow {
+        let used_percent = window.used_percent;
+        let remaining_percent = (100.0 - used_percent).clamp(0.0, 100.0);
+        TokenUsageLimitWindow {
+            used_percent,
+            remaining_percent,
+            used_tokens: None,
+            total_tokens: None,
+            remaining_tokens: None,
+            resets_at: window.resets_at_unix.filter(|resets_at| *resets_at > now),
+        }
     }
 
     fn on_update_reasoning_effort(&mut self, effort: Option<ReasoningEffortConfig>) {

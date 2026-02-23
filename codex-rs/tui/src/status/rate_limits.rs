@@ -64,6 +64,8 @@ pub(crate) struct RateLimitWindowDisplay {
     pub used_percent: f64,
     /// Human-readable local reset time.
     pub resets_at: Option<String>,
+    /// Reset timestamp (seconds since epoch), when available and valid.
+    pub resets_at_unix: Option<i64>,
     /// Window length in minutes when provided by the server.
     pub window_minutes: Option<i64>,
 }
@@ -72,13 +74,16 @@ impl RateLimitWindowDisplay {
     fn from_window(window: &RateLimitWindow, captured_at: DateTime<Local>) -> Self {
         let resets_at_utc = window
             .resets_at
-            .and_then(|seconds| DateTime::<Utc>::from_timestamp(seconds, 0))
-            .map(|dt| dt.with_timezone(&Local));
-        let resets_at = resets_at_utc.map(|dt| format_reset_timestamp(dt, captured_at));
+            .and_then(|seconds| DateTime::<Utc>::from_timestamp(seconds, 0));
+        let resets_at = resets_at_utc
+            .as_ref()
+            .map(|dt| format_reset_timestamp(dt.with_timezone(&Local), captured_at));
+        let resets_at_unix = resets_at_utc.map(|dt| dt.timestamp());
 
         Self {
             used_percent: window.used_percent,
             resets_at,
+            resets_at_unix,
             window_minutes: window.window_minutes,
         }
     }
@@ -356,6 +361,7 @@ mod tests {
         RateLimitWindowDisplay {
             used_percent,
             resets_at: Some("soon".to_string()),
+            resets_at_unix: None,
             window_minutes: Some(300),
         }
     }
@@ -413,11 +419,13 @@ mod tests {
             primary: Some(RateLimitWindowDisplay {
                 used_percent: 20.0,
                 resets_at: Some("soon".to_string()),
+                resets_at_unix: None,
                 window_minutes: Some(60),
             }),
             secondary: Some(RateLimitWindowDisplay {
                 used_percent: 40.0,
                 resets_at: Some("later".to_string()),
+                resets_at_unix: None,
                 window_minutes: None,
             }),
             credits: None,
